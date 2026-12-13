@@ -1,3 +1,5 @@
+import { TargetMusicModelId } from "./data/targetModels";
+
 export interface PromptConfig {
   subtheme: string;
   genre: string;
@@ -10,6 +12,9 @@ export interface PromptConfig {
   roomTone?: string;
   negativePrompt?: string;
   appendExclusionsToStyle?: boolean;
+  targetModel?: TargetMusicModelId;
+  trebloPromptStrength?: number;
+  trebloStyleScale?: number;
 }
 
 export interface PromptResult {
@@ -21,6 +26,8 @@ export interface PromptResult {
   isFallback?: boolean;
   fallbackReason?: string;
   negativePrompt?: string;
+  targetModel?: TargetMusicModelId;
+  recommendedDials?: string;
 }
 
 export interface Preset {

@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { generateProceduralPrompt } from "./src/lib/proceduralPromptEngine";
 import { generateProceduralProtocolResponse } from "./src/lib/protocolAiEngine";
 import { generateProceduralStyleBreeding } from "./src/lib/styleBreederEngine";
+import { getTargetModel, isTrebloModel } from "./src/data/targetModels";
 
 dotenv.config();
 
@@ -49,8 +50,15 @@ app.post("/api/generate-prompt", async (req, res) => {
       enableRoomTone,
       roomTone,
       negativePrompt,
-      appendExclusionsToStyle
+      appendExclusionsToStyle,
+      targetModel = "suno",
+      trebloPromptStrength = 0.7,
+      trebloStyleScale = 1.0
     } = req.body;
+
+    const modelSpec = getTargetModel(targetModel);
+    const isTreblo = isTrebloModel(targetModel);
+    const isSuno = targetModel === "suno";
 
     let ai: GoogleGenAI | null = null;
     try {
@@ -61,41 +69,63 @@ app.post("/api/generate-prompt", async (req, res) => {
       return res.json(fallbackResult);
     }
 
-    const systemInstruction = `You are an expert AI music producer, songwriter, and Suno AI prompt engineer. 
-Your goal is to generate extremely high-quality style tags, prompts, and beautiful poetic lyrics optimized for Suno AI (v3 or v4).
-The core concept is "Shine in Peace" (or variations like Serbian "Sijaj u miru", finding inner light, peaceful glow, quiet amidst motion, and serene healing).
-
+    const engineSpecificRules = isTreblo
+      ? `TARGET ENGINE: ${modelSpec.name} (Mozart AI / Treblo — formerly Sonauto).
+Rules for styleTags:
+- Comma-separated style tags (up to ${modelSpec.styleCharLimit} chars; Treblo supports descriptive genre, era, timbre, and flavor tags without Suno's 120-char restriction).
+- Include Treblo flavor cue where natural (${targetModel === "treblo-punchy" ? "punchy transients, crisp dry vocal" : targetModel === "treblo-smooth" ? "smooth legato, breathy warm air" : targetModel === "treblo-squishy" ? "squishy tape glue, warm valve bounce" : "clean dry realistic vocal, zero shimmer"}).
+Rules for promptDescription:
+- CRITICAL: Treblo responds best to a cohesive TWO-PART NATURAL LANGUAGE PROMPT: Part 1 states what the song is about/emotional atmosphere; Part 2 details exact instrumentation, tempo, key, room air, and vocal delivery.
+Rules for lyrics:
+- Polly-compatible clean bracketed structure tags on their own lines: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Keep lines rhythmic and natural (max ${modelSpec.lyricsCharLimit} chars).
+- Recommended dials context: Prompt Strength ${trebloPromptStrength}, Style Scale ${trebloStyleScale}.`
+      : !isSuno
+        ? `TARGET ENGINE: ${modelSpec.name} (inside Mozart AI DAW Ecosystem).
+Rules for styleTags:
+- Comma-separated descriptors up to ${modelSpec.styleCharLimit} chars tailored for ${modelSpec.shortName}.
+Rules for promptDescription:
+- Rich natural-language production brief optimized for ${modelSpec.shortName} (${modelSpec.description}).
+${targetModel === "lyria-3.5" ? "- CRITICAL for Google Lyria 3.5: If instrumental, reinforce '[Instrumental, strictly no vocals, no humming]' to prevent spontaneous extra lyrics." : ""}
+${targetModel === "mozart-daw" || targetModel === "hans-2" ? "- Keep instrumentation distinct and clean so tracks split cleanly into stems inside Mozart Studio DAW." : ""}
+Rules for lyrics:
+- Structured brackets [Intro], [Verse], [Chorus], [Bridge], [Outro] or [Theme]/[Interlude] for instrumentals (max ${modelSpec.lyricsCharLimit} chars).`
+        : `TARGET ENGINE: Suno AI (v3.5 / v4.0 / v6 Custom Mode).
 Rules for styleTags:
 - Suno's "Style of Music" box is strictly limited to 120 characters.
 - MUST be a list of lowercase, comma-separated keywords (e.g., "liquid dnb, microhouse clicks, tabla, deep sub, serbian vocal, raga inflections, dub delay, 174bpm").
 - STRICT: Never exceed 115 characters.
 - Focus on genre, subgenre, mood, instrumentation, tempo, and vocal characteristics.
-
 Rules for promptDescription:
-- Keep it evocative, textural, and ready-to-paste into Suno's prompt description box.
-- For instrumental tracks, include full textural details and section cues if appropriate (e.g. "Instrumental. French Impressionist solo piano in the style of Debussy. Delicate, atmospheric, rubato, whole-tone scales, parallel chords, unresolved harmonies, cascading arpeggios. Felt piano, close-mic'd, pedal noise, room tone, human timing imperfections, unquantized. No drums, no synths, no beat. [Intro: soft rubato arpeggios] [Theme: hazy whole-tone melody] [Bridge: modal drift, half-pedal] [Outro: fading, unresolved]").
-- If famous artist names like "Debussy" might get filtered by Suno's safety filter, ensure fallback descriptors are present: "French Impressionist, early 20th century, whole-tone, parallel chords, pedal-heavy, rubato".
+- Keep it evocative, textural, and ready-to-paste into Suno's prompt description box (up to 180 chars).
+Rules for lyrics:
+- Suno AI has a strict MAXIMUM of 3,000 characters for the Lyrics prompt.`;
 
-Rules for lyrics and structure:
+    const systemInstruction = `You are an expert AI music producer, songwriter, and multi-engine AI music prompt engineer (supporting Mozart AI engines like Treblo, Hans 2.0, Google Lyria 3.5, Eleven Music, Mozart DAW, and Suno AI). 
+Your goal is to generate extremely high-quality style tags, prompts, and beautiful poetic lyrics optimized for the selected engine.
+The core concept is "Shine in Peace" (or variations like Serbian "Sijaj u miru", finding inner light, peaceful glow, quiet amidst motion, and serene healing).
+
+${engineSpecificRules}
+
+General Music & Acoustic Craft Rules:
+- For instrumental tracks, include full textural details and section cues if appropriate.
+- If famous artist names like "Debussy" might get filtered by safety filters, ensure fallback descriptors are present: "French Impressionist, early 20th century, whole-tone, parallel chords, pedal-heavy, rubato".
 - Format lyrics clearly with structural brackets and inline production meta-tags.
 - If the track is Instrumental (or vocalType contains 'Instrumental' or 'No Vocals'):
-  - Always place '[Instrumental]' at the top of the lyrics box to strictly prevent Suno from humming or vocalizing.
-  - Use classical/impressionist section tags instead of pop tags: use '[Theme]', '[Interlude]', '[Bridge]', and '[Outro]' instead of '[Verse]' / '[Chorus]'.
-  - Keep acoustic pieces sparse: emphasize 'no beat, no drums, no synth' so Suno does not artificially inject percussion.
+  - Always place '[Instrumental]' at the top of the lyrics box to strictly prevent unwanted humming or vocalizing.
+  - Use classical/impressionist section tags instead of pop tags when classical/ambient: '[Theme]', '[Interlude]', '[Bridge]', '[Outro]'.
+  - Keep acoustic pieces sparse: emphasize 'no beat, no drums, no synth' so the engine does not artificially inject percussion.
   - Include tangible acoustic imperfections: 'pedal noise, room tone, audible breaths, page turns, chair creak, micro timing fluctuation, no click track'.
 - If the track has vocals:
   - Use inline bracket syntax like '[Verse: whispered vocals, close-mic presence, audible breath before line, acoustic guitar only]' to pinpoint mic proximity and stem arrangement.
   - If a specific language is requested (e.g., Serbian, Hindi, Spanish), write lyrics in that language with English translation subtitles in parentheses beneath lines.
-- Suno AI has a strict MAXIMUM of 3,000 characters for the Lyrics prompt.
 - If Room Tone is requested or present:
-  - You MUST include organic acoustic environmental descriptors like "captured in an wooden concert hall", "natural room ambience", or "intimate jazz club noise" into the styleTags and promptDescription to banish artificial AI shine and emphasize real acoustic physics.
-- If Negative Exclusions (negativePrompt) are specified (e.g. "no saxophone, no vocals, no guitar"):
-  - Strictly respect these exclusions: actively omit these elements and prioritize acoustic trumpet and drum focus.
-  - If requested, append negative exclusion tags like "no saxophone, no vocals, no guitar" to styleTags while strictly maintaining the total length under 120 characters.
-  - At the very top of the lyrics box, include bracketed exclusion tags like '[Strict Exclusions: no saxophone, no vocals, no guitar]' to strictly suppress those instruments in Suno.
+  - Include organic acoustic environmental descriptors like "captured in an wooden concert hall", "natural room ambience", or "intimate jazz club noise" into styleTags and promptDescription.
+- If Negative Exclusions (negativePrompt) are specified:
+  - Strictly respect these exclusions in both styleTags (respecting the engine's ${modelSpec.styleCharLimit}-char limit) and promptDescription, and include '[Strict Exclusions: ...]' at the top of lyrics.
 - Incorporate the theme of shining in peace / finding peace naturally and poignantly.`;
 
-    const userPrompt = `Generate a Suno prompt suite for:
+    const userPrompt = `Generate a ${modelSpec.name} prompt suite for:
+- Target AI Music Engine: "${modelSpec.name}"
 - Theme / Inspiration: "${subtheme || 'Shine in Peace'}"
 - Musical Genre: "${genre || 'Acoustic Folk'}"
 - Overall Mood: "${mood || 'Peaceful'}"
@@ -103,12 +133,12 @@ Rules for lyrics and structure:
 - Vocal Direction: "${vocalType || 'Warm Female Lead'}"
 - Key Instrumentation: "${instruments || 'acoustic guitar, violin'}"
 - Arrangement Structure: "${structure || 'Standard'}"
-${enableRoomTone ? `- Room Tone / Organic Environment: "${roomTone || 'natural room ambience'}" (CRITICAL: embed these environmental keywords into styleTags and promptDescription to guarantee a non-AI organic room sound)` : ''}
-${negativePrompt ? `- Strict Negative Exclusions: "${negativePrompt}" (CRITICAL: omit these elements, emphasize acoustic trumpet and drum focus, and append negative tags like "${negativePrompt}" to styleTags within the 120 character limit)` : ''}
+${enableRoomTone ? `- Room Tone / Organic Environment: "${roomTone || 'natural room ambience'}" (CRITICAL: embed these environmental keywords into styleTags and promptDescription)` : ''}
+${negativePrompt ? `- Strict Negative Exclusions: "${negativePrompt}" (CRITICAL: omit these elements and include negative tags within the ${modelSpec.styleCharLimit} character style limit)` : ''}
 
 Provide output in JSON matching the exact schema specified.
-- styleTags: strictly under 115 characters, highly relevant, comma-separated keywords.
-- lyrics: deep, evocative, structured with brackets, fully articulated, strictly up to a maximum of 3,000 characters (max 3000 chars limit).`;
+- styleTags: strictly under ${isSuno ? 115 : modelSpec.styleCharLimit - 10} characters, highly relevant, comma-separated keywords.
+- lyrics: deep, evocative, structured with brackets, strictly up to a maximum of ${modelSpec.lyricsCharLimit} characters.`;
 
     // Multi-model resilience: prioritize gemini-3.8-flash, then gemini-3.1-flash-lite
     const candidateModels = ["gemini-3.8-flash", "gemini-3.1-flash-lite"];
@@ -186,20 +216,24 @@ Provide output in JSON matching the exact schema specified.
       resultText = resultText.replace(/^```\s*/, "").replace(/\s*```$/, "");
     }
     const data = JSON.parse(resultText);
+    data.targetModel = targetModel;
+    data.recommendedDials = isTreblo
+      ? `Prompt Strength: ${trebloPromptStrength} · Style Scale: ${trebloStyleScale}`
+      : modelSpec.recommendedDials;
 
+    const maxChars = modelSpec.styleCharLimit;
     if (negativePrompt && typeof negativePrompt === "string" && negativePrompt.trim()) {
       const cleanNeg = negativePrompt.trim();
       data.negativePrompt = data.negativePrompt || cleanNeg;
 
       if (appendExclusionsToStyle !== false) {
-        // If the styleTags does not already include the negative exclusions, append what fits within 120 chars
         if (!data.styleTags.toLowerCase().includes("no ")) {
-          if (`${data.styleTags}, ${cleanNeg}`.length <= 120) {
+          if (`${data.styleTags}, ${cleanNeg}`.length <= maxChars) {
             data.styleTags = `${data.styleTags}, ${cleanNeg}`;
           } else {
             const parts = cleanNeg.split(",").map((p: string) => p.trim()).filter(Boolean);
             for (const p of parts) {
-              if (`${data.styleTags}, ${p}`.length <= 120) {
+              if (`${data.styleTags}, ${p}`.length <= maxChars) {
                 data.styleTags = `${data.styleTags}, ${p}`;
               }
             }

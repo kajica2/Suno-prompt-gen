@@ -1,11 +1,15 @@
-import { Sparkles, Music, BookOpen, Sliders, Feather, Flame, Disc, Layers, Radio, Clock, Dna, Waves, ShieldCheck } from "lucide-react";
+import { Sparkles, Music, BookOpen, Sliders, Feather, Flame, Disc, Layers, Radio, Clock, Dna, Waves, ShieldCheck, Cpu } from "lucide-react";
+import { TARGET_MUSIC_MODELS, TargetMusicModelId, getTargetModel } from "../data/targetModels";
 
 interface HeaderProps {
   currentView?: "protocols" | "fidelity" | "studio" | "busking" | "bambam" | "ethiojazz" | "afro1965" | "oddmeter" | "ambiences" | "breed" | "trumpet" | "debussy" | "raga" | "harmonic";
   onSelectView?: (view: "protocols" | "fidelity" | "studio" | "busking" | "bambam" | "ethiojazz" | "afro1965" | "oddmeter" | "ambiences" | "breed" | "trumpet" | "debussy" | "raga" | "harmonic") => void;
+  targetModel?: TargetMusicModelId;
+  onSelectModel?: (model: TargetMusicModelId) => void;
 }
 
-export default function Header({ currentView = "studio", onSelectView }: HeaderProps) {
+export default function Header({ currentView = "studio", onSelectView, targetModel = "suno", onSelectModel }: HeaderProps) {
+  const activeModel = getTargetModel(targetModel);
   return (
     <header className="relative py-8 px-6 md:px-8 border-b border-white/5 bg-transparent overflow-hidden">
       {/* Abstract Glowing Aura behind header */}
@@ -244,15 +248,52 @@ export default function Header({ currentView = "studio", onSelectView }: HeaderP
           </div>
         )}
 
-        {/* Stats and Limitations info */}
-        <div className="hidden lg:flex items-center gap-4 text-[10px] uppercase tracking-widest text-white/40 font-mono">
-          <div className="flex items-center gap-1.5 border border-white/10 rounded-lg px-3 py-1.5 bg-white/[0.02]">
-            <Music className="w-3 h-3 text-amber-500" />
-            <span>Style: max 120 chars</span>
-          </div>
-          <div className="flex items-center gap-1.5 border border-white/10 rounded-lg px-3 py-1.5 bg-white/[0.02]">
-            <Sparkles className="w-3 h-3 text-amber-500" />
-            <span>Lyrics: max 3,000 chars</span>
+        {/* Target Engine / Mozart AI Model Selector + Dynamic Limits */}
+        <div className="flex flex-wrap items-center gap-2.5 text-[10px] tracking-wider text-white/70 font-mono">
+          {onSelectModel && (
+            <div className="flex items-center gap-2 border border-violet-500/35 rounded-xl px-2.5 py-1.5 bg-violet-950/30 shadow-inner">
+              <Cpu className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="text-[9px] uppercase tracking-widest text-violet-300 font-bold hidden xl:inline">Engine:</span>
+              <select
+                aria-label="Select AI Music Engine (Treblo, Mozart AI, or Suno)"
+                value={targetModel}
+                onChange={(e) => onSelectModel(e.target.value as TargetMusicModelId)}
+                className="bg-transparent text-xs font-mono font-bold text-white focus:outline-none cursor-pointer pr-1"
+              >
+                <optgroup label="Mozart AI — Treblo Family" className="bg-stone-950 text-violet-300">
+                  {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Mozart AI — Treblo").map((m) => (
+                    <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Mozart AI — Multi-Model Engines" className="bg-stone-950 text-cyan-300">
+                  {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Mozart AI").map((m) => (
+                    <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Standalone" className="bg-stone-950 text-amber-300">
+                  {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Suno AI").map((m) => (
+                    <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+          )}
+
+          <div className="hidden xl:flex items-center gap-2 uppercase tracking-widest text-white/40">
+            <div className="flex items-center gap-1.5 border border-white/10 rounded-lg px-2.5 py-1.5 bg-white/[0.02]">
+              <Music className="w-3 h-3 text-amber-500" />
+              <span>Style: max {activeModel.styleCharLimit} chars</span>
+            </div>
+            <div className="flex items-center gap-1.5 border border-white/10 rounded-lg px-2.5 py-1.5 bg-white/[0.02]">
+              <Sparkles className="w-3 h-3 text-amber-500" />
+              <span>Lyrics: max {activeModel.lyricsCharLimit.toLocaleString()} chars</span>
+            </div>
           </div>
         </div>
       </div>

@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { PromptConfig } from "../types";
-import { Sliders, Sparkles, RefreshCw, HelpCircle, BookOpen, Volume2, ShieldCheck, Gauge, Ban, Check, Copy, RotateCcw, Dna, Waves } from "lucide-react";
+import { Sliders, Sparkles, RefreshCw, HelpCircle, BookOpen, Volume2, ShieldCheck, Gauge, Ban, Check, Copy, RotateCcw, Dna, Waves, Cpu } from "lucide-react";
 import { ROOM_TONE_OPTIONS } from "../data/buskingPrompts";
+import {
+  TARGET_MUSIC_MODELS,
+  TargetMusicModelId,
+  getTargetModel,
+  isTrebloModel
+} from "../data/targetModels";
 
 interface PromptFormProps {
   config: PromptConfig;
@@ -224,6 +230,7 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
     else if (randomGenre.includes("Piano")) randomInstruments = "concert grand piano, emotional solo cello, viola quintet";
 
     onChange({
+      ...config,
       subtheme: "Shine in Peace (" + randomMood.split(" & ")[0] + ")",
       genre: randomGenre,
       mood: randomMood,
@@ -233,6 +240,12 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
       structure: randomStructure
     });
   };
+
+  const activeTargetModelId: TargetMusicModelId = config.targetModel || "suno";
+  const activeModel = getTargetModel(activeTargetModelId);
+  const showTrebloDials = isTrebloModel(activeTargetModelId);
+  const promptStrength = config.trebloPromptStrength ?? 0.7;
+  const styleScale = config.trebloStyleScale ?? 1.0;
 
   return (
     <div className="glass rounded-2xl p-6 bg-white/[0.02] relative overflow-hidden">
@@ -305,6 +318,154 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
       )}
 
       <div className="space-y-4">
+        {/* Target AI Music Engine (Mozart AI / Treblo / Suno) */}
+        <div className="p-3.5 rounded-xl bg-gradient-to-br from-violet-950/35 via-stone-900/90 to-stone-950 border border-violet-500/30 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[10px] uppercase tracking-widest text-violet-300 font-mono font-bold flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-violet-400" />
+              <span>Target AI Music Model (Mozart AI / Treblo / Suno)</span>
+            </label>
+            <span className="text-[9px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-200 font-mono border border-violet-500/30">
+              {activeModel.flavorBadge}
+            </span>
+          </div>
+
+          {/* Quick-Pick Pills for Top Engines */}
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "treblo", label: "Treblo" },
+                { id: "treblo-punchy", label: "Treblo Punchy" },
+                { id: "treblo-smooth", label: "Treblo Smooth" },
+                { id: "treblo-squishy", label: "Treblo Squishy" },
+                { id: "hans-2", label: "Hans 2.0" },
+                { id: "lyria-3.5", label: "Lyria 3.5" },
+                { id: "eleven-music", label: "Eleven Music" },
+                { id: "mozart-daw", label: "Mozart DAW" },
+                { id: "suno", label: "Suno" }
+              ] as { id: TargetMusicModelId; label: string }[]
+            ).map((item) => {
+              const isSelected = activeTargetModelId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...config,
+                      targetModel: item.id
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all cursor-pointer border ${
+                    isSelected
+                      ? item.id === "suno"
+                        ? "bg-amber-500 text-stone-950 font-bold border-amber-400 shadow-sm"
+                        : "bg-violet-500 text-white font-bold border-violet-400 shadow-sm shadow-violet-950/50"
+                      : "bg-black/40 text-stone-300 border-white/10 hover:text-white hover:border-white/25"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Full Engine Dropdown */}
+          <select
+            value={activeTargetModelId}
+            onChange={(e) =>
+              onChange({
+                ...config,
+                targetModel: e.target.value as TargetMusicModelId
+              })
+            }
+            className="w-full px-3 py-2 rounded-xl border border-white/10 text-xs font-mono bg-stone-950 text-white focus:outline-none focus:border-violet-400 cursor-pointer"
+          >
+            <optgroup label="Mozart AI — Treblo Family (Formerly Sonauto)" className="bg-stone-950 text-violet-300">
+              {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Mozart AI — Treblo").map((m) => (
+                <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                  {m.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Mozart AI — Other Integrated Engines" className="bg-stone-950 text-cyan-300">
+              {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Mozart AI").map((m) => (
+                <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                  {m.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Standalone Ecosystem" className="bg-stone-950 text-amber-300">
+              {TARGET_MUSIC_MODELS.filter((m) => m.ecosystem === "Suno AI").map((m) => (
+                <option key={m.id} value={m.id} className="bg-stone-950 text-white">
+                  {m.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+
+          <p className="text-[11px] text-stone-300 font-light leading-relaxed">
+            {activeModel.description}
+          </p>
+
+          {/* Treblo-Specific Dials when Treblo or its variants are active */}
+          {showTrebloDials && (
+            <div className="pt-2.5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] font-mono">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-violet-200">
+                  <span>Prompt Strength</span>
+                  <span className="font-bold text-violet-300">{promptStrength.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={0.9}
+                  step={0.05}
+                  value={promptStrength}
+                  onChange={(e) =>
+                    onChange({
+                      ...config,
+                      trebloPromptStrength: parseFloat(e.target.value)
+                    })
+                  }
+                  className="w-full accent-violet-500 h-1.5 bg-stone-950 rounded-lg cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] text-stone-500">
+                  <span>0.50 Fluid</span>
+                  <span>0.70 Balanced</span>
+                  <span>0.90 Strict</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-cyan-200">
+                  <span>Style Scale</span>
+                  <span className="font-bold text-cyan-300">{styleScale.toFixed(1)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2.0}
+                  step={0.1}
+                  value={styleScale}
+                  onChange={(e) =>
+                    onChange({
+                      ...config,
+                      trebloStyleScale: parseFloat(e.target.value)
+                    })
+                  }
+                  className="w-full accent-cyan-500 h-1.5 bg-stone-950 rounded-lg cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] text-stone-500">
+                  <span>0.5 Loose</span>
+                  <span>1.0 Natural</span>
+                  <span>2.0 Locked</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Subtheme / Inspiration */}
         <div>
           <label className="block text-[10px] uppercase tracking-widest text-white/40 font-mono font-bold mb-1.5">
@@ -332,6 +493,9 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
             {GENRE_SUGGESTIONS.map((g) => (
               <option key={g} value={g} className="bg-stone-950">{g}</option>
             ))}
+            {!GENRE_SUGGESTIONS.includes(config.genre) && (
+              <option value={config.genre} className="bg-stone-950">{config.genre}</option>
+            )}
           </select>
         </div>
 
@@ -348,6 +512,9 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
             {MOOD_SUGGESTIONS.map((m) => (
               <option key={m} value={m} className="bg-stone-950">{m}</option>
             ))}
+            {!MOOD_SUGGESTIONS.includes(config.mood) && (
+              <option value={config.mood} className="bg-stone-950">{config.mood}</option>
+            )}
           </select>
         </div>
 
@@ -393,6 +560,9 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
             {VOCAL_SUGGESTIONS.map((v) => (
               <option key={v} value={v} className="bg-stone-950">{v}</option>
             ))}
+            {!VOCAL_SUGGESTIONS.includes(config.vocalType) && (
+              <option value={config.vocalType} className="bg-stone-950">{config.vocalType}</option>
+            )}
           </select>
         </div>
 
@@ -492,6 +662,9 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
             {STRUCTURE_SUGGESTIONS.map((s) => (
               <option key={s} value={s} className="bg-stone-950">{s}</option>
             ))}
+            {!STRUCTURE_SUGGESTIONS.includes(config.structure) && (
+              <option value={config.structure} className="bg-stone-950">{config.structure}</option>
+            )}
           </select>
         </div>
 
@@ -752,7 +925,7 @@ export default function PromptForm({ config, onChange, onSubmit, isLoading, onOp
                 </span>
               </label>
               <span className="text-[10px] font-mono text-stone-500">
-                Max 120 chars
+                Max {activeModel.styleCharLimit} chars
               </span>
             </div>
           </div>

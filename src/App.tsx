@@ -17,12 +17,18 @@ import OddMeterSuite from "./components/OddMeterSuite";
 import StyleBreederSuite from "./components/StyleBreederSuite";
 import RecordingAmbiencesSuite from "./components/RecordingAmbiencesSuite";
 import FidelityLockSuite from "./components/FidelityLockSuite";
-import { Copy, Check, Sparkles, Music, Compass, BookOpen, Heart, Info, AlertCircle, ArrowRight, Edit3, Eye, RefreshCw, Feather, Flame, Disc, Layers, Radio, Ban, Clock, Dna, Waves, Building2, ShieldCheck, Lock } from "lucide-react";
+import { Copy, Check, Sparkles, Music, Compass, BookOpen, Heart, Info, AlertCircle, ArrowRight, Edit3, Eye, RefreshCw, Feather, Flame, Disc, Layers, Radio, Ban, Clock, Dna, Waves, Building2, ShieldCheck, Lock, Cpu } from "lucide-react";
+import { TargetMusicModelId, getTargetModel, adaptPromptResultForModel } from "./data/targetModels";
 
 export default function App() {
   const [currentView, setCurrentView] = useState<"protocols" | "fidelity" | "studio" | "busking" | "bambam" | "ethiojazz" | "afro1965" | "oddmeter" | "ambiences" | "breed" | "harmonic" | "debussy" | "raga" | "trumpet">("protocols");
   const [presetCategory, setPresetCategory] = useState<"all" | "fidelity" | "hybridstudio" | "legendary" | "ambience" | "oddmeter" | "afro1965" | "ethiojazz" | "bambam" | "busking" | "trumpet" | "raga" | "debussy" | "harmonic" | "other">("all");
-  const [config, setConfig] = useState<PromptConfig>(PRESETS[0].config);
+  const [config, setConfig] = useState<PromptConfig>({
+    ...PRESETS[0].config,
+    targetModel: "suno",
+    trebloPromptStrength: 0.7,
+    trebloStyleScale: 1.0
+  });
   const [result, setResult] = useState<PromptResult | null>(PRESETS[0].sampleResult);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +41,62 @@ export default function App() {
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
 
+  const activeTargetModelId: TargetMusicModelId = config.targetModel || "suno";
+  const activeModel = getTargetModel(activeTargetModelId);
+
+  const handleSelectTargetModel = (nextModel: TargetMusicModelId) => {
+    const nextConfig: PromptConfig = {
+      ...config,
+      targetModel: nextModel
+    };
+    setConfig(nextConfig);
+    if (result) {
+      setResult(adaptPromptResultForModel(result, nextConfig, nextModel));
+    }
+  };
+
+  const handleFormConfigChange = (nextConfig: PromptConfig) => {
+    const prevModel = config.targetModel || "suno";
+    const newModel = nextConfig.targetModel || "suno";
+    setConfig(nextConfig);
+    if (prevModel !== newModel && result) {
+      setResult(adaptPromptResultForModel(result, nextConfig, newModel));
+    }
+  };
+
+  const applyToStudio = (newConfig: PromptConfig, newResult?: PromptResult) => {
+    const preservedModel = config.targetModel || "suno";
+    const mergedConfig: PromptConfig = {
+      ...newConfig,
+      targetModel: newConfig.targetModel || preservedModel,
+      trebloPromptStrength: config.trebloPromptStrength ?? 0.7,
+      trebloStyleScale: config.trebloStyleScale ?? 1.0
+    };
+    setConfig(mergedConfig);
+    if (newResult) {
+      setResult(
+        preservedModel !== "suno"
+          ? adaptPromptResultForModel(newResult, mergedConfig, preservedModel)
+          : newResult
+      );
+    }
+    setError(null);
+  };
+
   const handleLoadPreset = (preset: Preset) => {
-    setConfig(preset.config);
-    setResult(preset.sampleResult);
+    const preservedModel = config.targetModel || "suno";
+    const mergedConfig: PromptConfig = {
+      ...preset.config,
+      targetModel: preservedModel,
+      trebloPromptStrength: config.trebloPromptStrength ?? 0.7,
+      trebloStyleScale: config.trebloStyleScale ?? 1.0
+    };
+    setConfig(mergedConfig);
+    setResult(
+      preservedModel !== "suno"
+        ? adaptPromptResultForModel(preset.sampleResult, mergedConfig, preservedModel)
+        : preset.sampleResult
+    );
     setError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -94,19 +153,20 @@ export default function App() {
     const activeNegative = result.negativePrompt || config.negativePrompt;
     const bundleText = [
       `=== ${result.title.toUpperCase()} ===`,
+      `Target Engine: ${activeModel.name} (${result.recommendedDials || activeModel.recommendedDials})`,
       "",
-      "--- [STYLE OF MUSIC / TAGS] ---",
+      `--- [${activeModel.styleBoxLabel.toUpperCase()}] ---`,
       result.styleTags,
       "",
       ...(activeNegative ? [
-        "--- [NEGATIVE PROMPT / EXCLUDE STYLES] ---",
+        `--- [${activeModel.negativeBoxLabel.toUpperCase()}] ---`,
         activeNegative,
         ""
       ] : []),
-      "--- [PROMPT DESCRIPTION] ---",
+      `--- [${activeModel.promptBoxLabel.toUpperCase()}] ---`,
       result.promptDescription,
       "",
-      "--- [LYRICS / SECTION STRUCTURE] ---",
+      `--- [${activeModel.lyricsBoxLabel.toUpperCase()}] ---`,
       result.lyrics
     ].join("\n");
 
@@ -174,138 +234,94 @@ export default function App() {
         <div className="absolute bottom-[-150px] left-[-150px] w-[500px] h-[500px] bg-amber-950/5 rounded-full blur-[120px] pointer-events-none" />
 
         {/* Global Navigation Header */}
-        <Header currentView={currentView} onSelectView={setCurrentView} />
+        <Header
+          currentView={currentView}
+          onSelectView={setCurrentView}
+          targetModel={activeTargetModelId}
+          onSelectModel={handleSelectTargetModel}
+        />
 
         {currentView === "protocols" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 md:px-10 relative z-10">
             <ProtocolsSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "fidelity" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 md:px-10 relative z-10">
             <FidelityLockSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "harmonic" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <HarmonicStudyEngine
-              onApplyConfig={(newConfig, newResult) => {
-                setConfig(newConfig);
-                if (newResult) {
-                  setResult(newResult);
-                }
-              }}
+              onApplyConfig={applyToStudio}
               onSwitchToGenerator={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "trumpet" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <TrumpetSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "raga" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <RagaSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "debussy" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <DebussySuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "busking" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <BuskingSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "bambam" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <BamBamSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "ethiojazz" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <EthioJazzSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "afro1965" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <Afro1965Suite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "oddmeter" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <OddMeterSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
         ) : currentView === "ambiences" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <RecordingAmbiencesSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
               onOpenStyleBreeder={() => setCurrentView("breed")}
             />
@@ -313,11 +329,7 @@ export default function App() {
         ) : currentView === "breed" ? (
           <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 md:px-12 relative z-10">
             <StyleBreederSuite
-              onApplyToStudio={(newConfig, newResult) => {
-                setConfig(newConfig);
-                setResult(newResult);
-                setError(null);
-              }}
+              onApplyToStudio={applyToStudio}
               onSwitchToStudio={() => setCurrentView("studio")}
             />
           </main>
@@ -696,7 +708,7 @@ export default function App() {
               <div className="lg:col-span-5 space-y-6">
                 <PromptForm
                   config={config}
-                  onChange={setConfig}
+                  onChange={handleFormConfigChange}
                   onSubmit={handleGenerate}
                   isLoading={isLoading}
                   onOpenHarmonicEngine={() => setCurrentView("harmonic")}
@@ -704,49 +716,38 @@ export default function App() {
                   onOpenAmbiences={() => setCurrentView("ambiences")}
                 />
 
-            {/* Suno limits card */}
+            {/* Engine Rules & Pro Tips card */}
             <div className="glass rounded-2xl p-5 bg-white/[0.01]">
-              <h3 className="text-xs uppercase tracking-widest text-white/40 font-mono font-bold mb-3 flex items-center gap-2">
-                <Info className="w-4 h-4 text-amber-400" />
-                Suno AI Rules of Thumb & Pro Tips
-              </h3>
-              <ul className="space-y-3.5 text-xs text-white/60 font-sans font-light leading-relaxed">
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span>Suno's <strong className="text-white/90">Style of Music</strong> box only accepts keywords, moods, and instruments. Long sentences are ignored. Keep it strictly under <strong className="text-amber-300">120 characters</strong>.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span>The <strong className="text-white/90">Lyrics</strong> box has a strict limit of <strong className="text-amber-300 font-mono">max 3,000 characters</strong>. This accommodates rich arrangements with multiple verses, bridges, breakdown drops, and instrumental solos.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Instrumental Tracks:</strong> Place <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300">[Instrumental]</code> at the very top of the Lyrics box to strictly prevent unwanted singing, vocalizations, or humming.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Debussy / Impressionist Filter Bypass:</strong> If "Debussy" gets filtered by Suno's copyright safety filter, use: <em className="text-amber-200">French Impressionist, early 20th century, whole-tone, parallel chords, pedal-heavy, rubato</em>.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Classical Section Tags:</strong> <code className="text-white/70 font-mono">[Verse]</code> doesn't fit Debussy—use <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300">[Theme]</code>, <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300">[Bridge]</code>, <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300">[Interlude]</code>, and <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300">[Outro]</code> instead.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Keep it Sparse:</strong> Too many instruments will prompt Suno to add a drum beat. Start with solo piano or small chamber group (e.g. flute, harp, muted strings, clarinet) and declare <code className="text-amber-300/90 font-mono">no drums, no beat, no synth</code>.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Push Human Imperfections:</strong> Use keywords like <code className="text-amber-200 font-mono">pedal noise, chair creak, page turn, audible breath, micro timing fluctuation, unquantized, no click track</code> for uncanny acoustic realism.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Audio Influence 81% & Room Tone:</strong> When uploading busking backing tracks or loops into Suno, set Audio Influence to <strong className="text-amber-300">81%</strong> and enable <strong className="text-emerald-300">Room Tone</strong> to append environmental cues (e.g. <em>intimate jazz club noise, captured in an wooden concert hall</em>) for pure non-AI acoustic physics.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                  <span><strong>Inline Vocal & Mic Meta-Tags:</strong> For vocal songs, use <code className="bg-white/5 border border-white/10 px-1 rounded font-mono text-amber-300 text-[11px]">[Verse: whispered vocals, close-mic presence, audible breath before line, acoustic guitar only]</code>.</span>
-                </li>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-xs uppercase tracking-widest text-white/40 font-mono font-bold flex items-center gap-2">
+                  <Info className="w-4 h-4 text-amber-400" />
+                  <span>{activeModel.shortName} Rules &amp; Workflow</span>
+                </h3>
+                <span className="text-[9px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-mono border border-violet-500/30">
+                  {activeModel.ecosystem}
+                </span>
+              </div>
+              <ul className="space-y-3 text-xs text-white/60 font-sans font-light leading-relaxed">
+                {activeModel.rulesOfThumb.map((rule, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+                    <span>
+                      <strong className="text-white/90">{rule.title}:</strong> {rule.detail}
+                    </span>
+                  </li>
+                ))}
+                {activeTargetModelId === "suno" && (
+                  <>
+                    <li className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+                      <span><strong>Debussy / Impressionist Filter Bypass:</strong> If "Debussy" gets filtered, use: <em className="text-amber-200">French Impressionist, early 20th century, whole-tone, parallel chords, pedal-heavy, rubato</em>.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <div className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+                      <span><strong>Push Human Imperfections:</strong> Use keywords like <code className="text-amber-200 font-mono">pedal noise, chair creak, page turn, audible breath, unquantized</code> for uncanny acoustic realism.</span>
+                    </li>
+                  </>
+                )}
               </ul>
             </div>
           </div>
@@ -844,10 +845,23 @@ export default function App() {
                       <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-white/10">
                         <span className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />
                         <span className="text-[10px] uppercase tracking-widest text-white/40 font-mono">
-                          Ready for Suno
+                          Ready for {activeModel.shortName}
                         </span>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Active Engine / Mozart AI Dials Banner */}
+                  <div className="p-3 rounded-2xl bg-violet-950/25 border border-violet-500/25 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div className="flex items-center gap-2 text-violet-200">
+                      <Cpu className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <span>
+                        Engine: <strong className="text-white">{activeModel.name}</strong>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-cyan-300">
+                      {result.recommendedDials || activeModel.recommendedDials}
+                    </span>
                   </div>
 
                   {result.isFallback && (
@@ -855,20 +869,20 @@ export default function App() {
                       <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                       <div>
                         <span className="font-medium text-amber-300">Generated with built-in Harmonic Engine: </span>
-                        <span>{result.fallbackReason || "Gemini API rate limit active. Prompt and lyrics are fully composed and ready for Suno."}</span>
+                        <span>{result.fallbackReason || `Prompt and lyrics are composed and formatted for ${activeModel.shortName}.`}</span>
                       </div>
                     </div>
                   )}
 
-                  {/* SUNO STYLING KEYWORDS SECTION (MOST IMPORTANT FOR SUNO) */}
+                  {/* STYLING KEYWORDS SECTION */}
                   <div>
                     <div className="flex items-center justify-between gap-4 mb-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-mono uppercase tracking-widest text-white/40 font-bold">
-                          1. Style of Music Tags
+                          {activeModel.styleBoxLabel}
                         </span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${result.styleTags.length > 120 ? 'bg-red-500/20 text-red-300' : 'bg-white/5 text-amber-400'}`}>
-                          {result.styleTags.length} / 120 chars
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${result.styleTags.length > activeModel.styleCharLimit ? 'bg-red-500/20 text-red-300' : 'bg-white/5 text-amber-400'}`}>
+                          {result.styleTags.length} / {activeModel.styleCharLimit} chars
                         </span>
                       </div>
                       
@@ -894,15 +908,15 @@ export default function App() {
                       <p className="font-mono text-sm text-white/90 leading-relaxed break-words">
                         {result.styleTags}
                       </p>
-                      {result.styleTags.length > 120 && (
+                      {result.styleTags.length > activeModel.styleCharLimit && (
                         <div className="mt-2 text-[10px] text-red-400 flex items-center gap-1">
                           <AlertCircle className="w-3.5 h-3.5" />
-                          <span>Warning: Exceeds Suno's 120 character limit. Try removing a word.</span>
+                          <span>Warning: Exceeds {activeModel.shortName}'s {activeModel.styleCharLimit} character limit. Try removing a word.</span>
                         </div>
                       )}
                     </div>
                     <p className="text-[10px] text-white/40 font-light mt-1.5 leading-relaxed">
-                      💡 Paste this exact line into the <strong className="text-white/60">Style of Music</strong> prompt input inside Suno's Custom Mode.
+                      💡 Paste into <strong className="text-white/60">{activeModel.shortName}</strong>'s Style Tags box{activeTargetModelId.startsWith("treblo") ? " (or leave blank in Treblo to auto-infer directly from your Two-Part Prompt below)" : ""}.
                     </p>
                   </div>
 
@@ -956,7 +970,7 @@ export default function App() {
                     <div className="flex items-center justify-between gap-4 mb-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-mono uppercase tracking-widest text-white/40 font-bold">
-                          2. Ready-to-Paste Suno Prompt
+                          {activeModel.promptBoxLabel}
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-white/5 text-amber-400">
                           {result.promptDescription.length} chars
@@ -987,7 +1001,7 @@ export default function App() {
                       </p>
                     </div>
                     <p className="text-[10px] text-white/40 font-light mt-1.5 leading-relaxed">
-                      💡 Paste directly into Suno's prompt description box in standard mode, or use to shape Custom Mode backdrops.
+                      💡 Paste directly into <strong className="text-white/60">{activeModel.shortName}</strong>'s main generation prompt input.
                     </p>
                   </div>
 
@@ -996,15 +1010,15 @@ export default function App() {
                     <div className="flex items-center justify-between gap-4 mb-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-mono uppercase tracking-widest text-white/40 font-bold">
-                          {result.lyrics.includes("[Instrumental]") ? "3. Instrumental Arrangement & Section Cues" : "3. Custom Lyrical Masterpiece"}
+                          {result.lyrics.includes("[Instrumental]") ? "3. Instrumental Arrangement & Section Cues" : activeModel.lyricsBoxLabel}
                         </span>
                         {result.lyrics.includes("[Instrumental]") && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-amber-400/15 text-amber-300 font-semibold border border-amber-400/25">
                             [Instrumental]
                           </span>
                         )}
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${result.lyrics.length > 3000 ? 'bg-red-500/20 text-red-300 font-bold' : 'bg-white/5 text-amber-400'}`}>
-                          {result.lyrics.length.toLocaleString()} / 3,000 chars
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${result.lyrics.length > activeModel.lyricsCharLimit ? 'bg-red-500/20 text-red-300 font-bold' : 'bg-white/5 text-amber-400'}`}>
+                          {result.lyrics.length.toLocaleString()} / {activeModel.lyricsCharLimit.toLocaleString()} chars
                         </span>
                       </div>
                       
@@ -1062,15 +1076,15 @@ export default function App() {
                       </div>
                     )}
 
-                    {result.lyrics.length > 3000 ? (
+                    {result.lyrics.length > activeModel.lyricsCharLimit ? (
                       <div className="mt-2 text-[11px] text-red-400 flex items-center gap-1.5 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-lg">
                         <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span>Warning: Exceeds Suno's 3,000 character maximum limit by {(result.lyrics.length - 3000).toLocaleString()} characters. Suno AI will cut off excess text.</span>
+                        <span>Warning: Exceeds {activeModel.shortName}'s {activeModel.lyricsCharLimit.toLocaleString()} character maximum limit by {(result.lyrics.length - activeModel.lyricsCharLimit).toLocaleString()} characters.</span>
                       </div>
                     ) : (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[10px] text-white/40 font-light mt-1.5 gap-1">
-                        <span>💡 Paste into Suno's <strong className="text-white/60">Lyrics</strong> box in Custom Mode. Max 3,000 characters allowed.</span>
-                        <span className="font-mono text-stone-400 shrink-0">{(3000 - result.lyrics.length).toLocaleString()} chars remaining</span>
+                        <span>💡 Paste into <strong className="text-white/60">{activeModel.shortName}</strong>'s Lyrics box. Max {activeModel.lyricsCharLimit.toLocaleString()} characters allowed.</span>
+                        <span className="font-mono text-stone-400 shrink-0">{(activeModel.lyricsCharLimit - result.lyrics.length).toLocaleString()} chars remaining</span>
                       </div>
                     )}
                   </div>
